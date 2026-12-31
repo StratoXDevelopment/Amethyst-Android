@@ -25,6 +25,11 @@ import java.util.LinkedHashMap;
 public class LauncherPreferences {
     public static final String PREF_KEY_CURRENT_PROFILE = "currentProfile";
     public static final String PREF_KEY_SKIP_NOTIFICATION_CHECK = "skipNotificationPermissionCheck";
+    /** LaluLauncher performance preset: one of the PRESET_* values below */
+    public static final String PREF_KEY_PERFORMANCE_PRESET = "performance_preset";
+    public static final String PRESET_BALANCED = "balanced";
+    public static final String PRESET_COMPATIBILITY = "compatibility";
+    public static final String PRESET_CUSTOM = "custom";
 
     public static SharedPreferences DEFAULT_PREF;
 
@@ -74,7 +79,51 @@ public class LauncherPreferences {
 
     public static boolean PREF_MOUSE_GRAB_FORCE = false;
     public static boolean PREF_KEYBOARD_PANNING = true;
+    /** LaluLauncher: skip decorative transitions to keep the UI light */
+    public static boolean PREF_REDUCE_ANIMATIONS = false;
 
+
+    /** @return the LaluLauncher performance preset currently stored, PRESET_CUSTOM when none is set */
+    public static String getPerformancePreset() {
+        if (DEFAULT_PREF == null) return PRESET_CUSTOM;
+        return DEFAULT_PREF.getString(PREF_KEY_PERFORMANCE_PRESET, PRESET_CUSTOM);
+    }
+
+    /**
+     * Apply one of the optional LaluLauncher performance presets.
+     * Only settings that the launcher and the JVM actually read are written; nothing is invented.
+     * @param preset one of PRESET_BALANCED, PRESET_COMPATIBILITY or PRESET_CUSTOM
+     */
+    public static void applyPerformancePreset(Context ctx, String preset) {
+        SharedPreferences.Editor edit = DEFAULT_PREF.edit();
+        edit.putString(PREF_KEY_PERFORMANCE_PRESET, preset);
+        if (PRESET_BALANCED.equals(preset)) {
+            boolean isDevicePowerful = isDevicePowerful(ctx);
+            edit.putInt("allocation", findBestRAMAllocation(ctx));
+            edit.putInt("resolutionRatio", findBestResolution(ctx, isDevicePowerful));
+            edit.putBoolean("sustainedPerformance", isDevicePowerful);
+            edit.putBoolean("alternate_surface", isDevicePowerful);
+            edit.putBoolean("force_vsync", isDevicePowerful);
+            edit.putBoolean("vsync_in_zink", true);
+            edit.putBoolean("checkLibraries", true);
+            edit.putBoolean("verifyManifest", true);
+            edit.putString("javaArgs", "");
+        } else if (PRESET_COMPATIBILITY.equals(preset)) {
+            // Conservative: less memory pressure, lower render resolution, no forced sync,
+            // the default SurfaceView path and no custom JVM arguments.
+            edit.putInt("allocation", Math.min(findBestRAMAllocation(ctx), 1024));
+            edit.putInt("resolutionRatio", 75);
+            edit.putBoolean("sustainedPerformance", false);
+            edit.putBoolean("alternate_surface", false);
+            edit.putBoolean("force_vsync", false);
+            edit.putBoolean("vsync_in_zink", true);
+            edit.putBoolean("checkLibraries", true);
+            edit.putBoolean("verifyManifest", true);
+            edit.putString("javaArgs", "");
+        }
+        edit.apply();
+        loadPreferences(ctx);
+    }
 
     public static void loadPreferences(Context ctx) {
         //Required for CTRLDEF_FILE and MultiRT
@@ -118,6 +167,7 @@ public class LauncherPreferences {
         PREF_TOUCHCONTROLLER_VIBRATE_LENGTH = DEFAULT_PREF.getInt("touchControllerVibrateLength", 100);
         PREF_MOUSE_GRAB_FORCE = DEFAULT_PREF.getBoolean("always_grab_mouse", false);
         PREF_KEYBOARD_PANNING = DEFAULT_PREF.getBoolean("keyboardPanning", true);
+        PREF_REDUCE_ANIMATIONS = DEFAULT_PREF.getBoolean("reduce_animations", false);
 
         // User may have deleted their default control
         String userDefCtrl = DEFAULT_PREF.getString("defaultCtrl", Tools.CTRLDEF_FILE);

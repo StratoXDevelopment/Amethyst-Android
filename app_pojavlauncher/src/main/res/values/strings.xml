@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <!-- App name part -->
-    <string name="app_name" translatable="false">Amethyst</string>
+    <string name="app_name" translatable="false">LaluLauncher</string>
 
     <!-- Action bar part -->
 
@@ -455,7 +455,7 @@
     <string name="mg_renderer_summary_gl43exts">May help with mod crashes. Disable if not needed, can cause crashes.</string>
     <string name="mg_renderer_title_computeShaderext">Advertise Experimental Compute Shader extension</string>
     <string name="mg_renderer_summary_computeShaderext">May help with shaderpack glitches. Disable if not needed, can cause crashes.</string>
-    <string name="app_short_name" translatable="false">Amethyst</string>
+    <string name="app_short_name" translatable="false">LaluLauncher</string>
     <string name="demo_versions_supported">Only Vanilla 1.3.1 and above are supported on demo accounts</string>
     <string name="demo_unsupported">Demo Profile not supported</string>
     <string name="change_account">Please change accounts to use this function</string>
@@ -517,4 +517,48 @@
     <string name="angelica_found_sfpew_notice">Angelica mod found, Simple FPE Wrapper not needed</string>
     <string name="use_angle_checkbox">Use ANGLE (might help FPS)</string>
 
+
+    <!-- LaluLauncher -->
+    <string name="lalu_home_subtitle">Minecraft: Java Edition on Android</string>
+    <string name="lalu_section_status">Status</string>
+    <string name="lalu_label_version">Selected version</string>
+    <string name="lalu_label_account">Account</string>
+    <string name="lalu_label_memory">Memory allocated</string>
+    <string name="lalu_label_installed">Game files</string>
+    <string name="lalu_label_status">Status</string>
+    <string name="lalu_status_ready">Ready to play</string>
+    <string name="lalu_status_busy">Launcher is working…</string>
+    <string name="lalu_status_installing">Installing…</string>
+    <string name="lalu_value_no_profile">No profile selected</string>
+    <string name="lalu_value_no_version">No version selected</string>
+    <string name="lalu_value_no_account">Not signed in</string>
+    <string name="lalu_value_installed">Installed</string>
+    <string name="lalu_value_not_installed">Not downloaded yet</string>
+    <string name="lalu_value_memory">%1$d MB</string>
+    <string name="lalu_section_play">Play</string>
+    <string name="lalu_section_tools">Tools</string>
+    <string name="lalu_section_community">Community</string>
+    <string name="lalu_settings_shortcut">Settings</string>
+
+    <!-- LaluLauncher settings -->
+    <string name="lalu_category_java_memory">Java and Memory</string>
+    <string name="lalu_category_graphics">Graphics</string>
+    <string name="lalu_category_controls">Controls</string>
+    <string name="lalu_category_launcher">Launcher</string>
+    <string name="lalu_category_performance_preset">Performance preset</string>
+    <string name="lalu_preset_title">Performance preset</string>
+    <string name="lalu_preset_dialog_title">Choose a performance preset</string>
+    <string name="lalu_preset_balanced">Balanced</string>
+    <string name="lalu_preset_compatibility">Compatibility</string>
+    <string name="lalu_preset_custom">Custom</string>
+    <string name="lalu_preset_balanced_desc">Recommended defaults: automatic RAM, device-appropriate resolution, standard rendering options.</string>
+    <string name="lalu_preset_compatibility_desc">Conservative: lower resolution scale, no forced VSync, SurfaceView off, default JVM arguments.</string>
+    <string name="lalu_preset_custom_desc">Keep the current values and edit them yourself.</string>
+    <string name="lalu_preset_balanced_summary">Balanced defaults are in use</string>
+    <string name="lalu_preset_compatibility_summary">Compatibility settings are in use</string>
+    <string name="lalu_preset_custom_summary">Custom settings are in use</string>
+    <string name="lalu_preset_applied">Preset applied: %1$s</string>
+    <string name="lalu_reduce_animations_title">Reduce animations</string>
+    <string name="lalu_reduce_animations_summary">Skips the version list slide animation and other decorative transitions.</string>
+    <string name="lalu_settings_header">LaluLauncher settings</string>
 </resources>

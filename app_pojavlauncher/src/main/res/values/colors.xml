@@ -1,15 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- ===== LaluLauncher palette ===== -->
+    <!-- Grass -->
+    <color name="lalu_grass">#5E9E3C</color>
+    <color name="lalu_grass_light">#7CC24F</color>
+    <color name="lalu_grass_dark">#3F6F28</color>
+    <!-- Dirt -->
+    <color name="lalu_dirt">#7A5230</color>
+    <color name="lalu_dirt_dark">#4E3520</color>
+    <!-- Stone -->
+    <color name="lalu_stone">#6E6E6E</color>
+    <!-- Oak -->
+    <color name="lalu_oak">#B08A52</color>
+    <color name="lalu_gold">#E8C25A</color>
+    <!-- Surfaces -->
+    <color name="lalu_surface">#D91C2216</color>
+    <color name="lalu_surface_stroke">#55708A45</color>
+    <color name="lalu_surface_pressed">#E6242C1C</color>
+    <color name="lalu_ripple">#33FFFFFF</color>
+    <color name="lalu_text_dim">#9AA88C</color>
+
+    <!-- ===== Existing colour names, remapped to the LaluLauncher theme ===== -->
     <color name="control_button_color">#4CC4C4C4</color>
     <color name="control_button_pressed_color">#4D000000</color>
 
-    <color name="minebutton_color">#9649b8</color>
-    <color name="background_app">#181818</color>
+    <color name="minebutton_color">#5E9E3C</color>
+    <color name="background_app">#12140F</color>
     <color name="divider">@color/background_overlay</color>
-    <color name="background_overlay">#464646</color>
-    <color name="background_status_bar">#242424</color>
-    <color name="background_bottom_bar">#232323</color>
+    <color name="background_overlay">#3A3F33</color>
+    <color name="background_status_bar">#0D0F0B</color>
+    <color name="background_bottom_bar">#1A1D16</color>
 
-    <color name="primary_text">#FFFFFF</color>
-    <color name="secondary_text">#B2B2B2</color>
+    <color name="primary_text">#F2F5E9</color>
+    <color name="secondary_text">#A8B29A</color>
 </resources>

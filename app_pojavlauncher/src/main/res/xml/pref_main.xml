@@ -2,7 +2,6 @@
 <PreferenceScreen
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    xmlns:app2="http://schemas.android.com/apk/res-auto"
     xmlns:android="http://schemas.android.com/apk/res/android"
     app:key=""
     >
@@ -10,7 +9,33 @@
     <net.kdt.pojavlaunch.prefs.BackButtonPreference/>
 
     <PreferenceCategory
-        android:title="@string/preference_category_main_categories"
+        android:title="@string/lalu_category_performance_preset"
+        >
+
+        <net.kdt.pojavlaunch.prefs.PerformancePresetPreference
+            android:key="performance_preset"
+            android:title="@string/lalu_preset_title"
+            android:icon="@drawable/ic_setting_engine"
+            />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/lalu_category_java_memory"
+        >
+
+        <Preference
+            android:key="java_screen_setting"
+            android:title="@string/preference_java_title"
+            android:summary="@string/preference_java_description"
+            android:fragment="net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceJavaFragment"
+            android:icon="@drawable/ic_setting_java_runtime"
+            />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/lalu_category_graphics"
         >
 
         <Preference
@@ -21,6 +46,11 @@
             android:icon="@drawable/ic_setting_video"
             />
 
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/lalu_category_controls"
+        >
 
         <Preference
             android:key="control_screen_setting"
@@ -30,13 +60,11 @@
             android:icon="@drawable/ic_menu_custom_controls"
             />
 
-        <Preference
-            android:key="java_screen_setting"
-            android:title="@string/preference_java_title"
-            android:summary="@string/preference_java_description"
-            android:fragment="net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceJavaFragment"
-            android:icon="@drawable/ic_setting_java_runtime"
-            />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/lalu_category_launcher"
+        >
 
         <Preference
             android:key="misc_screen_setting"
@@ -46,34 +74,38 @@
             android:icon="@drawable/ic_setting_misc"
             />
 
-
         <Preference
             android:key="experimental_screen_setting"
             android:title="@string/preference_experimental_title"
             android:summary="@string/preference_experimental_description"
             android:fragment="net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceExperimentalFragment"
             />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="reduce_animations"
+            android:title="@string/lalu_reduce_animations_title"
+            android:summary="@string/lalu_reduce_animations_summary"
+            />
+
+        <SwitchPreference
+            android:title="@string/preference_force_english_title"
+            android:key="force_english"
+            android:summary="@string/preference_force_english_description"
+            />
+
+        <Preference
+            android:title="@string/preference_ask_for_notification_title"
+            android:summary="@string/preference_ask_for_notification_description"
+            android:key="notification_permission_request"
+            />
+
+        <Preference
+            android:title="@string/preference_ask_for_microphone_title"
+            android:summary="@string/preference_ask_for_microphone_description"
+            android:key="microphone_permission_request"
+            />
+
     </PreferenceCategory>
-
-    <SwitchPreference
-        android:title="@string/preference_force_english_title"
-        android:key="force_english"
-        android:summary="@string/preference_force_english_description"
-        />
-
-    <Preference
-        android:title="@string/preference_ask_for_notification_title"
-        android:summary="@string/preference_ask_for_notification_description"
-        android:key="notification_permission_request"
-        />
-    <Preference
-        android:title="@string/preference_ask_for_microphone_title"
-        android:summary="@string/preference_ask_for_microphone_description"
-        android:key="microphone_permission_request"
-        />
-
-
-
-
 
 </PreferenceScreen>

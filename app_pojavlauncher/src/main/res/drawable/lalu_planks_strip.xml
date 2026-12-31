@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thin oak-plank strip used as a decorative divider on the LaluLauncher home screen -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/lalu_planks_tile"
+    android:tileMode="repeat" />

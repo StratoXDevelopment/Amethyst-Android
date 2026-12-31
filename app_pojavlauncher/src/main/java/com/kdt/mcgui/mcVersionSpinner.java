@@ -174,8 +174,8 @@ public class mcVersionSpinner extends ExtendedTextView {
         });
 
 
-        // Custom animation, nice slide in
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M){
+        // Custom animation, nice slide in (skipped when the user enabled "Reduce animations")
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !LauncherPreferences.PREF_REDUCE_ANIMATIONS){
             mPopupAnimation = new Slide(Gravity.BOTTOM);
             mPopupWindow.setEnterTransition((Transition) mPopupAnimation);
             mPopupWindow.setExitTransition((Transition) mPopupAnimation);
@@ -184,7 +184,7 @@ public class mcVersionSpinner extends ExtendedTextView {
 
     private void hidePopup(boolean animate) {
         if(mPopupWindow == null) return;
-        if(!animate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if(!animate && mPopupAnimation != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             mPopupWindow.setEnterTransition(null);
             mPopupWindow.setExitTransition(null);
             mPopupWindow.dismiss();
