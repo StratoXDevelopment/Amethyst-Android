@@ -48,11 +48,295 @@ index 50dfd75..de5bdad 100644
              mPopupWindow.setEnterTransition(null);
              mPopupWindow.setExitTransition(null);
              mPopupWindow.dismiss();
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
+index 2cf7b8b..dfd7643 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
+@@ -27,8 +27,13 @@ import android.graphics.drawable.ColorDrawable;
+ import android.net.Uri;
+ import android.os.Build;
+ import android.os.Bundle;
++import android.os.Handler;
+ import android.os.IBinder;
++import android.os.Looper;
++import android.os.SystemClock;
+ import android.util.Log;
++import android.util.TypedValue;
++import android.view.Gravity;
+ import android.view.InputDevice;
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+@@ -38,6 +43,7 @@ import android.widget.AdapterView;
+ import android.widget.ArrayAdapter;
+ import android.widget.FrameLayout;
+ import android.widget.ListView;
++import android.widget.TextView;
+ import android.widget.Toast;
+ 
+ import androidx.annotation.Keep;
+@@ -121,6 +127,20 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
+ 
+     private QuickSettingSideDialog mQuickSettingSideDialog;
+ 
++    /* LaluLauncher in-game FPS counter */
++    private TextView mFpsTextView;
++    private Handler mFpsHandler;
++    private long mFpsLastFrameCount = -1;
++    private long mFpsLastSampleTime = 0;
++    private static final int FPS_SAMPLE_INTERVAL_MS = 500;
++    private final Runnable mFpsUpdater = new Runnable() {
++        @Override
++        public void run() {
++            updateFpsCounter();
++            if (mFpsHandler != null) mFpsHandler.postDelayed(this, FPS_SAMPLE_INTERVAL_MS);
++        }
++    };
++
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+@@ -136,6 +156,7 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
+         // Start the service a bit early
+         ContextCompat.startForegroundService(this, gameServiceIntent);
+         initLayout(R.layout.activity_basemain);
++        setupFpsCounter();
+         CallbackBridge.addGrabListener(touchpad);
+         CallbackBridge.addGrabListener(minecraftGLView);
+ 
+@@ -343,6 +364,57 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
+         contentFrame = findViewById(R.id.content_frame);
+     }
+ 
++    /**
++     * LaluLauncher: small FPS counter drawn over the game surface.
++     * The frame count comes from the renderer (incremented on every buffer swap), so the
++     * number is the real presented frame rate, not the UI thread refresh rate.
++     */
++    private void setupFpsCounter() {
++        if (!LauncherPreferences.PREF_SHOW_FPS_COUNTER) return;
++        if (mFpsTextView != null || contentFrame == null) return;
++        float density = getResources().getDisplayMetrics().density;
++        mFpsTextView = new TextView(this);
++        mFpsTextView.setTextColor(Color.WHITE);
++        mFpsTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
++        mFpsTextView.setBackgroundColor(0x99000000);
++        int padH = (int) (8 * density);
++        int padV = (int) (3 * density);
++        mFpsTextView.setPadding(padH, padV, padH, padV);
++        mFpsTextView.setText(R.string.lalu_fps_unavailable);
++        mFpsTextView.setElevation(10 * density);
++        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
++                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
++        params.gravity = Gravity.TOP | Gravity.START;
++        params.leftMargin = (int) (8 * density);
++        params.topMargin = (int) (40 * density);
++        contentFrame.addView(mFpsTextView, params);
++        mFpsHandler = new Handler(Looper.getMainLooper());
++        mFpsHandler.postDelayed(mFpsUpdater, FPS_SAMPLE_INTERVAL_MS);
++    }
++
++    private void updateFpsCounter() {
++        if (mFpsTextView == null) return;
++        long frameCount;
++        try {
++            frameCount = JREUtils.getSwapBufferCount();
++        } catch (Throwable t) {
++            // Native bridge not ready yet (or a renderer that does not use the GL bridge)
++            mFpsTextView.setText(R.string.lalu_fps_unavailable);
++            return;
++        }
++        long now = SystemClock.uptimeMillis();
++        if (frameCount == 0) {
++            // Nothing presented through the GL bridge yet: no meaningful number to show
++            mFpsTextView.setText(R.string.lalu_fps_unavailable);
++        } else if (mFpsLastFrameCount >= 0 && now > mFpsLastSampleTime) {
++            long elapsed = now - mFpsLastSampleTime;
++            int fps = (int) ((frameCount - mFpsLastFrameCount) * 1000L / elapsed);
++            mFpsTextView.setText(getString(R.string.lalu_fps_value, fps));
++        }
++        mFpsLastFrameCount = frameCount;
++        mFpsLastSampleTime = now;
++    }
++
+     @Override
+     public void onResume() {
+         super.onResume();
+@@ -380,6 +452,10 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
+ 
+     @Override
+     protected void onDestroy() {
++        if (mFpsHandler != null) {
++            mFpsHandler.removeCallbacks(mFpsUpdater);
++            mFpsHandler = null;
++        }
+         super.onDestroy();
+         CallbackBridge.removeGrabListener(touchpad);
+         CallbackBridge.removeGrabListener(minecraftGLView);
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/InstalledVersionsFragment.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/InstalledVersionsFragment.java
+new file mode 100644
+index 0000000..0102c18
+--- /dev/null
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/InstalledVersionsFragment.java
+@@ -0,0 +1,154 @@
++package net.kdt.pojavlaunch.fragments;
++
++import android.os.Bundle;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.widget.Button;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.appcompat.app.AlertDialog;
++import androidx.fragment.app.Fragment;
++
++import net.kdt.pojavlaunch.PojavApplication;
++import net.kdt.pojavlaunch.R;
++import net.kdt.pojavlaunch.Tools;
++import net.kdt.pojavlaunch.prefs.LauncherPreferences;
++import net.kdt.pojavlaunch.value.launcherprofiles.LauncherProfiles;
++import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;
++
++import java.io.File;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * LaluLauncher: lists the Minecraft versions already downloaded in the game folder
++ * (versions/&lt;id&gt;/&lt;id&gt;.json) and lets the user delete the ones they no longer need.
++ */
++public class InstalledVersionsFragment extends Fragment {
++    public static final String TAG = "InstalledVersionsFragment";
++
++    private LinearLayout mList;
++    private TextView mEmpty;
++
++    public InstalledVersionsFragment() {
++        super(R.layout.fragment_installed_versions);
++    }
++
++    @Override
++    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
++        mList = view.findViewById(R.id.lalu_versions_list);
++        mEmpty = view.findViewById(R.id.lalu_versions_empty);
++        refreshList();
++    }
++
++    private void refreshList() {
++        if (mList == null) return;
++        mList.removeAllViews();
++        List<File> versions = findInstalledVersions();
++        mEmpty.setVisibility(versions.isEmpty() ? View.VISIBLE : View.GONE);
++
++        LayoutInflater inflater = LayoutInflater.from(requireContext());
++        for (File dir : versions) {
++            View row = inflater.inflate(R.layout.item_installed_version, mList, false);
++            TextView name = row.findViewById(R.id.lalu_version_name);
++            TextView size = row.findViewById(R.id.lalu_version_size);
++            Button delete = row.findViewById(R.id.lalu_version_delete);
++            name.setText(dir.getName());
++            size.setText(R.string.lalu_versions_size_unknown);
++            delete.setOnClickListener(v -> confirmDelete(dir));
++            mList.addView(row);
++            measureSizeAsync(dir, size);
++        }
++    }
++
++    /** All version folders that contain a matching &lt;id&gt;.json, sorted by name */
++    private static List<File> findInstalledVersions() {
++        List<File> result = new ArrayList<>();
++        File versionsDir = new File(Tools.DIR_HOME_VERSION);
++        File[] dirs = versionsDir.listFiles();
++        if (dirs != null) {
++            for (File dir : dirs) {
++                if (!dir.isDirectory()) continue;
++                File versionJson = new File(dir, dir.getName() + ".json");
++                if (versionJson.exists()) result.add(dir);
++            }
++        }
++        Collections.sort(result, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
++        return result;
++    }
++
++    /** Folder sizes can be big, so they are computed off the UI thread */
++    private void measureSizeAsync(File dir, TextView target) {
++        PojavApplication.sExecutorService.execute(() -> {
++            long bytes = directorySize(dir);
++            String sizeText = getString(R.string.lalu_versions_size,
++                    String.format(Locale.US, "%.0f", bytes / Tools.BYTE_TO_MB));
++            View root = getView();
++            if (root != null) root.post(() -> target.setText(sizeText));
++        });
++    }
++
++    private static long directorySize(File file) {
++        if (file.isDirectory()) {
++            File[] children = file.listFiles();
++            long total = 0;
++            if (children != null) {
++                for (File child : children) total += directorySize(child);
++            }
++            return total;
++        }
++        return file.length();
++    }
++
++    private void confirmDelete(File dir) {
++        boolean inUse = isUsedByCurrentProfile(dir.getName());
++        String message = getString(inUse
++                ? R.string.lalu_versions_delete_message_in_use
++                : R.string.lalu_versions_delete_message, dir.getName());
++        new AlertDialog.Builder(requireContext())
++                .setTitle(R.string.lalu_versions_delete_title)
++                .setMessage(message)
++                .setPositiveButton(R.string.lalu_versions_delete, (dialog, which) -> deleteVersion(dir))
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private void deleteVersion(File dir) {
++        if (deleteRecursive(dir)) {
++            Toast.makeText(requireContext(),
++                    getString(R.string.lalu_versions_deleted, dir.getName()), Toast.LENGTH_SHORT).show();
++            refreshList();
++        } else {
++            Toast.makeText(requireContext(), R.string.lalu_versions_delete_failed, Toast.LENGTH_LONG).show();
++        }
++    }
++
++    private static boolean deleteRecursive(File file) {
++        if (file.isDirectory()) {
++            File[] children = file.listFiles();
++            if (children != null) {
++                for (File child : children) {
++                    if (!deleteRecursive(child)) return false;
++                }
++            }
++        }
++        return file.delete();
++    }
++
++    private static boolean isUsedByCurrentProfile(String versionId) {
++        if (LauncherPreferences.DEFAULT_PREF == null) return false;
++        String profileName = LauncherPreferences.DEFAULT_PREF.getString(
++                LauncherPreferences.PREF_KEY_CURRENT_PROFILE, "");
++        if (!Tools.isValidString(profileName)) return false;
++        LauncherProfiles.load();
++        if (LauncherProfiles.mainProfileJson == null) return false;
++        MinecraftProfile profile = LauncherProfiles.mainProfileJson.profiles.get(profileName);
++        return profile != null && versionId.equals(profile.lastVersionId);
++    }
++}
 diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
-index 19bb36b..4be722c 100644
+index 19bb36b..62c0137 100644
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
-@@ -1,26 +1,25 @@
+@@ -1,46 +1,72 @@
  package net.kdt.pojavlaunch.fragments;
  
 -import static net.kdt.pojavlaunch.Tools.dialogOnUiThread;
@@ -69,12 +353,14 @@ index 19bb36b..4be722c 100644
  import android.view.View;
  import android.widget.Button;
  import android.widget.ImageButton;
++import android.widget.SeekBar;
 +import android.widget.TextView;
  import android.widget.Toast;
  
  import androidx.annotation.NonNull;
  import androidx.annotation.Nullable;
  import androidx.appcompat.app.AlertDialog;
++import androidx.appcompat.widget.SwitchCompat;
 +import androidx.core.content.res.ResourcesCompat;
  import androidx.fragment.app.Fragment;
  
@@ -82,12 +368,14 @@ index 19bb36b..4be722c 100644
  import com.kdt.mcgui.mcVersionSpinner;
  
  import net.kdt.pojavlaunch.CustomControlsActivity;
-@@ -28,19 +27,31 @@ import net.kdt.pojavlaunch.R;
++import net.kdt.pojavlaunch.LauncherActivity;
+ import net.kdt.pojavlaunch.R;
  import net.kdt.pojavlaunch.Tools;
  import net.kdt.pojavlaunch.extra.ExtraConstants;
  import net.kdt.pojavlaunch.extra.ExtraCore;
 -import net.kdt.pojavlaunch.modloaders.LWJGL3ifyUtils;
  import net.kdt.pojavlaunch.prefs.LauncherPreferences;
++import net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceRendererSettingsFragment;
  import net.kdt.pojavlaunch.progresskeeper.ProgressKeeper;
 +import net.kdt.pojavlaunch.progresskeeper.TaskCountListener;
 +import net.kdt.pojavlaunch.value.MinecraftAccount;
@@ -100,7 +388,18 @@ index 19bb36b..4be722c 100644
  public class MainMenuFragment extends Fragment {
      public static final String TAG = "MainMenuFragment";
  
++    /* Resolution scale quick control: 25% .. 100% in 5% steps */
++    private static final int RESOLUTION_MIN = 25;
++    private static final int RESOLUTION_STEP = 5;
++    private static final int RESOLUTION_MAX_PROGRESS = 15;
++
      private mcVersionSpinner mVersionSpinner;
++    private SeekBar mResolutionSeekBar;
++    private TextView mResolutionValue;
++    private SwitchCompat mBigCoreSwitch;
++    private SwitchCompat mSustainedSwitch;
++    private SwitchCompat mVsyncSwitch;
++    private boolean mBindingQuickControls;
 +    private TextView mVersionValue;
 +    private TextView mAccountValue;
 +    private TextView mMemoryValue;
@@ -116,10 +415,25 @@ index 19bb36b..4be722c 100644
  
      public MainMenuFragment(){
          super(R.layout.fragment_launcher);
-@@ -59,6 +70,18 @@ public class MainMenuFragment extends Fragment {
+@@ -52,6 +78,7 @@ public class MainMenuFragment extends Fragment {
+         Button mDiscordButton = view.findViewById(R.id.discord_button);
+         Button mCustomControlButton = view.findViewById(R.id.custom_control_button);
+         Button mInstallJarButton = view.findViewById(R.id.install_jar_button);
++        Button mVersionsButton = view.findViewById(R.id.lalu_versions_button);
+         Button mShareLogsButton = view.findViewById(R.id.share_logs_button);
+         Button mOpenDirectoryButton = view.findViewById(R.id.open_files_button);
+ 
+@@ -59,6 +86,25 @@ public class MainMenuFragment extends Fragment {
          Button mPlayButton = view.findViewById(R.id.play_button);
          mVersionSpinner = view.findViewById(R.id.mc_version_spinner);
  
++        mResolutionSeekBar = view.findViewById(R.id.lalu_resolution_seekbar);
++        mResolutionValue = view.findViewById(R.id.lalu_resolution_value);
++        mBigCoreSwitch = view.findViewById(R.id.lalu_switch_bigcore);
++        mSustainedSwitch = view.findViewById(R.id.lalu_switch_sustained);
++        mVsyncSwitch = view.findViewById(R.id.lalu_switch_vsync);
++        Button mRendererButton = view.findViewById(R.id.lalu_renderer_button);
++
 +        mVersionValue = view.findViewById(R.id.lalu_version_value);
 +        mAccountValue = view.findViewById(R.id.lalu_account_value);
 +        mMemoryValue = view.findViewById(R.id.lalu_memory_value);
@@ -135,12 +449,88 @@ index 19bb36b..4be722c 100644
          mNewsButton.setOnClickListener(v -> Tools.openURL(requireActivity(), Tools.URL_HOME));
          mDiscordButton.setOnClickListener(v -> Tools.openURL(requireActivity(), getString(R.string.discord_invite)));
          mCustomControlButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), CustomControlsActivity.class)));
-@@ -101,6 +124,62 @@ public class MainMenuFragment extends Fragment {
+@@ -70,6 +116,8 @@ public class MainMenuFragment extends Fragment {
+             });
+         } else mInstallJarButton.setOnClickListener(v -> hasNoOnlineProfileDialog(requireActivity()));
+         mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
++        mVersionsButton.setOnClickListener(v -> Tools.swapFragment(requireActivity(),
++                InstalledVersionsFragment.class, InstalledVersionsFragment.TAG, null));
+ 
+         mPlayButton.setOnClickListener(v -> {
+             if (Tools.hasMods("sodium") && !(LauncherPreferences.DEFAULT_PREF.getBoolean("sodium_override", false))) {
+@@ -101,6 +149,130 @@ public class MainMenuFragment extends Fragment {
              Tools.swapFragment(requireActivity(), GamepadMapperFragment.class, GamepadMapperFragment.TAG, null);
              return true;
          });
 +
++        setupQuickControls(mRendererButton);
++
 +        ProgressKeeper.addTaskCountListener(mTaskCountListener);
++    }
++
++    /** Wire the Performance card: controls that write the very prefs the game runtime reads */
++    private void setupQuickControls(Button rendererButton) {
++        mResolutionSeekBar.setMax(RESOLUTION_MAX_PROGRESS);
++        mResolutionSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
++            @Override
++            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
++                mResolutionValue.setText(getString(R.string.lalu_value_percent, resolutionForProgress(progress)));
++            }
++
++            @Override
++            public void onStartTrackingTouch(SeekBar seekBar) {}
++
++            @Override
++            public void onStopTrackingTouch(SeekBar seekBar) {
++                putInt("resolutionRatio", resolutionForProgress(seekBar.getProgress()));
++            }
++        });
++
++        mBigCoreSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
++            if (mBindingQuickControls) return;
++            putBoolean("bigCoreAffinity", isChecked);
++        });
++        mSustainedSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
++            if (mBindingQuickControls) return;
++            putBoolean("sustainedPerformance", isChecked);
++        });
++        mVsyncSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
++            if (mBindingQuickControls) return;
++            putBoolean("vsync_in_zink", isChecked);
++        });
++
++        rendererButton.setOnClickListener(v -> Tools.swapFragment(requireActivity(),
++                LauncherPreferenceRendererSettingsFragment.class,
++                LauncherActivity.SETTING_FRAGMENT_TAG, null));
++    }
++
++    private int resolutionForProgress(int progress) {
++        return RESOLUTION_MIN + progress * RESOLUTION_STEP;
++    }
++
++    private void putBoolean(String key, boolean value) {
++        LauncherPreferences.DEFAULT_PREF.edit().putBoolean(key, value).apply();
++        LauncherPreferences.loadPreferences(requireContext());
++    }
++
++    private void putInt(String key, int value) {
++        LauncherPreferences.DEFAULT_PREF.edit().putInt(key, value).apply();
++        LauncherPreferences.loadPreferences(requireContext());
++    }
++
++    /** Show the current values of the Performance card without re-writing them */
++    private void updatePerformanceCard() {
++        if (getView() == null) return;
++        mBindingQuickControls = true;
++        int ratio = Math.round(LauncherPreferences.PREF_SCALE_FACTOR * 100f);
++        int progress = Math.round((ratio - RESOLUTION_MIN) / (float) RESOLUTION_STEP);
++        progress = Math.max(0, Math.min(RESOLUTION_MAX_PROGRESS, progress));
++        mResolutionSeekBar.setProgress(progress);
++        mResolutionValue.setText(getString(R.string.lalu_value_percent, resolutionForProgress(progress)));
++        mBigCoreSwitch.setChecked(LauncherPreferences.PREF_BIG_CORE_AFFINITY);
++        mSustainedSwitch.setChecked(LauncherPreferences.PREF_SUSTAINED_PERFORMANCE);
++        mVsyncSwitch.setChecked(LauncherPreferences.PREF_VSYNC_IN_ZINK);
++        mBindingQuickControls = false;
 +    }
 +
 +    @Override
@@ -154,6 +544,7 @@ index 19bb36b..4be722c 100644
 +        super.onResume();
 +        mVersionSpinner.reloadProfiles();
 +        updateStatusCard();
++        updatePerformanceCard();
 +    }
 +
 +    /** Refresh the LaluLauncher status card: version, account, memory, game files and launcher state */
@@ -198,7 +589,7 @@ index 19bb36b..4be722c 100644
      }
  
      private File getCurrentProfileDirectory() {
-@@ -112,12 +191,6 @@ public class MainMenuFragment extends Fragment {
+@@ -112,12 +284,6 @@ public class MainMenuFragment extends Fragment {
          return Tools.getGameDirPath(profileObject);
      }
  
@@ -212,7 +603,7 @@ index 19bb36b..4be722c 100644
          if (ProgressKeeper.getTaskCount() == 0)
              Tools.installMod(requireActivity(), isCustomArgs);
 diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/prefs/LauncherPreferences.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/prefs/LauncherPreferences.java
-index f73aaf6..8294cc3 100644
+index f73aaf6..675d904 100644
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/prefs/LauncherPreferences.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/prefs/LauncherPreferences.java
 @@ -25,6 +25,11 @@ import java.util.LinkedHashMap;
@@ -227,12 +618,14 @@ index f73aaf6..8294cc3 100644
  
      public static SharedPreferences DEFAULT_PREF;
  
-@@ -74,8 +79,52 @@ public class LauncherPreferences {
+@@ -74,8 +79,54 @@ public class LauncherPreferences {
  
      public static boolean PREF_MOUSE_GRAB_FORCE = false;
      public static boolean PREF_KEYBOARD_PANNING = true;
 +    /** LaluLauncher: skip decorative transitions to keep the UI light */
 +    public static boolean PREF_REDUCE_ANIMATIONS = false;
++    /** LaluLauncher: draw the in-game FPS counter overlay */
++    public static boolean PREF_SHOW_FPS_COUNTER = false;
  
  
 +    /** @return the LaluLauncher performance preset currently stored, PRESET_CUSTOM when none is set */
@@ -280,11 +673,12 @@ index f73aaf6..8294cc3 100644
      public static void loadPreferences(Context ctx) {
          //Required for CTRLDEF_FILE and MultiRT
          Tools.initStorageConstants(ctx);
-@@ -118,6 +167,7 @@ public class LauncherPreferences {
+@@ -118,6 +169,8 @@ public class LauncherPreferences {
          PREF_TOUCHCONTROLLER_VIBRATE_LENGTH = DEFAULT_PREF.getInt("touchControllerVibrateLength", 100);
          PREF_MOUSE_GRAB_FORCE = DEFAULT_PREF.getBoolean("always_grab_mouse", false);
          PREF_KEYBOARD_PANNING = DEFAULT_PREF.getBoolean("keyboardPanning", true);
 +        PREF_REDUCE_ANIMATIONS = DEFAULT_PREF.getBoolean("reduce_animations", false);
++        PREF_SHOW_FPS_COUNTER = DEFAULT_PREF.getBoolean("show_fps_counter", false);
  
          // User may have deleted their default control
          String userDefCtrl = DEFAULT_PREF.getString("defaultCtrl", Tools.CTRLDEF_FILE);
@@ -375,6 +769,44 @@ index 0000000..cf5a21e
 +        }
 +    }
 +}
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java
+index 5c7e51d..8c85d33 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java
+@@ -633,6 +633,8 @@ public class JREUtils {
+     public static native void setupExitMethod(Context context);
+     // Obtain AWT screen pixels to render on Android SurfaceView
+     public static native int[] renderAWTScreenFrame(/* Object canvas, int width, int height */);
++    /** Number of frames the renderer has presented so far (incremented on every buffer swap) */
++    public static native long getSwapBufferCount();
+     static {
+         System.loadLibrary("exithook");
+         System.loadLibrary("pojavexec");
+diff --git a/app_pojavlauncher/src/main/jni/egl_bridge.c b/app_pojavlauncher/src/main/jni/egl_bridge.c
+index 7129c7d..1dcfbc1 100644
+--- a/app_pojavlauncher/src/main/jni/egl_bridge.c
++++ b/app_pojavlauncher/src/main/jni/egl_bridge.c
+@@ -225,10 +225,20 @@ EXTERNAL_API void pojavSetWindowHint(int hint, int value) {
+     }
+ }
+ 
++/* LaluLauncher: count presented frames so the launcher can show an FPS counter.
++ * Incremented on the GLFW thread, read from the Android UI thread, so it uses atomics. */
++static unsigned long long g_lalu_swap_buffer_count = 0;
++
+ EXTERNAL_API void pojavSwapBuffers() {
++    __atomic_fetch_add(&g_lalu_swap_buffer_count, 1, __ATOMIC_RELAXED);
+     br_swap_buffers();
+ }
+ 
++JNIEXPORT jlong JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_getSwapBufferCount(JNIEnv* env, ABI_COMPAT jclass clazz) {
++    (void) env;
++    return (jlong) __atomic_load_n(&g_lalu_swap_buffer_count, __ATOMIC_RELAXED);
++}
++
+ 
+ EXTERNAL_API void pojavMakeCurrent(void* window) {
+     br_make_current((basic_render_window_t*)window);
 diff --git a/app_pojavlauncher/src/main/res/drawable-nodpi/lalu_bg_tile.png b/app_pojavlauncher/src/main/res/drawable-nodpi/lalu_bg_tile.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..b7e2d15c0c27681b12a9ece78fa39be4ad2e82d7
@@ -481,6 +913,19 @@ pu@YEY)!Vyo<g?FDwi1~Xz5$gkv~az*`Cb43002ovPDHLkV1grH6JG!T
 literal 0
 HcmV?d00001
 
+diff --git a/app_pojavlauncher/src/main/res/drawable/background_line_unselected.xml b/app_pojavlauncher/src/main/res/drawable/background_line_unselected.xml
+index 223fad4..590c7ab 100644
+--- a/app_pojavlauncher/src/main/res/drawable/background_line_unselected.xml
++++ b/app_pojavlauncher/src/main/res/drawable/background_line_unselected.xml
+@@ -10,7 +10,7 @@
+ 
+             <stroke
+                 android:width="@dimen/_2sdp"
+-                android:color="#909090"/>
++                android:color="@color/lalu_surface_stroke"/>
+         </shape>
+     </item>
+     <item android:drawable="?attr/selectableItemBackground"/>
 diff --git a/app_pojavlauncher/src/main/res/drawable/lalu_card.xml b/app_pojavlauncher/src/main/res/drawable/lalu_card.xml
 new file mode 100644
 index 0000000..a8a7706
@@ -634,10 +1079,10 @@ index 4aea232..155eb23 100644
      <com.kdt.mcgui.mcAccountSpinner
          android:id="@+id/account_spinner"
 diff --git a/app_pojavlauncher/src/main/res/layout-land/fragment_launcher.xml b/app_pojavlauncher/src/main/res/layout-land/fragment_launcher.xml
-index 3cf2f0b..a16f5a9 100644
+index 3cf2f0b..0339f7f 100644
 --- a/app_pojavlauncher/src/main/res/layout-land/fragment_launcher.xml
 +++ b/app_pojavlauncher/src/main/res/layout-land/fragment_launcher.xml
-@@ -1,153 +1,244 @@
+@@ -1,153 +1,308 @@
  <?xml version="1.0" encoding="utf-8"?>
 +<!-- LaluLauncher home screen (landscape): two columns -->
  <androidx.constraintlayout.widget.ConstraintLayout
@@ -795,7 +1240,8 @@ index 3cf2f0b..a16f5a9 100644
 +	android:layout_width="match_parent"
 +	android:layout_height="match_parent"
 +	android:background="@drawable/lalu_home_background">
-+
+ 
+-</androidx.constraintlayout.widget.ConstraintLayout>
 +	<ScrollView
 +		android:id="@+id/lalu_home_scroll"
 +		android:layout_width="match_parent"
@@ -929,7 +1375,7 @@ index 3cf2f0b..a16f5a9 100644
 +							style="@style/LaluValue" />
 +					</LinearLayout>
 +				</LinearLayout>
-+
+ 
 +				<TextView
 +					style="@style/LaluSectionTitle"
 +					android:text="@string/lalu_label_version" />
@@ -971,6 +1417,64 @@ index 3cf2f0b..a16f5a9 100644
 +					android:layout_marginTop="12dp"
 +					android:text="@string/main_play"
 +					android:textAllCaps="true" />
++			<!-- Performance quick controls: settings that actually change in-game FPS -->
++			<TextView
++				style="@style/LaluSectionTitle"
++				android:text="@string/lalu_section_performance" />
++
++			<LinearLayout
++				android:id="@+id/lalu_performance_card"
++				style="@style/LaluCard">
++
++				<LinearLayout style="@style/LaluInfoRow">
++
++					<TextView
++						style="@style/LaluLabel"
++						android:text="@string/lalu_label_resolution" />
++
++					<TextView
++						android:id="@+id/lalu_resolution_value"
++						style="@style/LaluValue" />
++				</LinearLayout>
++
++				<SeekBar
++					android:id="@+id/lalu_resolution_seekbar"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:max="15"
++					android:paddingTop="6dp" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_bigcore"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_bigcore"
++					android:textColor="@color/primary_text" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_sustained"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_sustained"
++					android:textColor="@color/primary_text" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_vsync"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_vsync"
++					android:textColor="@color/primary_text" />
++			</LinearLayout>
++
++			<com.kdt.mcgui.LauncherMenuButton
++				android:id="@+id/lalu_renderer_button"
++				style="@style/LaluMenuButton"
++				android:drawableStart="@drawable/ic_setting_engine"
++				android:text="@string/lalu_renderer_button" />
++
 +			</LinearLayout>
 +
 +			<!-- Right column: tools and community -->
@@ -997,6 +1501,12 @@ index 3cf2f0b..a16f5a9 100644
 +					style="@style/LaluMenuButton"
 +					android:drawableStart="@drawable/ic_menu_install_jar"
 +					android:text="@string/main_install_jar_file" />
++
++				<com.kdt.mcgui.LauncherMenuButton
++					android:id="@+id/lalu_versions_button"
++					style="@style/LaluMenuButton"
++					android:drawableStart="@drawable/ic_file"
++					android:text="@string/lalu_versions_title" />
 +
 +				<com.kdt.mcgui.LauncherMenuButton
 +					android:id="@+id/open_files_button"
@@ -1028,9 +1538,8 @@ index 3cf2f0b..a16f5a9 100644
 +			</LinearLayout>
 +		</LinearLayout>
 +	</ScrollView>
- 
- </androidx.constraintlayout.widget.ConstraintLayout>
--
++
++</androidx.constraintlayout.widget.ConstraintLayout>
 diff --git a/app_pojavlauncher/src/main/res/layout/activity_pojav_launcher.xml b/app_pojavlauncher/src/main/res/layout/activity_pojav_launcher.xml
 index b4d20e0..92a4910 100644
 --- a/app_pojavlauncher/src/main/res/layout/activity_pojav_launcher.xml
@@ -1044,11 +1553,83 @@ index b4d20e0..92a4910 100644
  
      <com.kdt.mcgui.mcAccountSpinner
          android:id="@+id/account_spinner"
+diff --git a/app_pojavlauncher/src/main/res/layout/dialog_expendable_list_view.xml b/app_pojavlauncher/src/main/res/layout/dialog_expendable_list_view.xml
+index 06a0272..291a28c 100644
+--- a/app_pojavlauncher/src/main/res/layout/dialog_expendable_list_view.xml
++++ b/app_pojavlauncher/src/main/res/layout/dialog_expendable_list_view.xml
+@@ -3,6 +3,8 @@
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/expendable_list_view"
+     android:layout_width="match_parent"
+-    android:layout_height="@dimen/_200sdp">
+-
+-</ExpandableListView>
+\ No newline at end of file
++    android:layout_height="@dimen/_200sdp"
++    android:background="@drawable/lalu_card"
++    android:divider="@null"
++    android:padding="@dimen/padding_heavy"
++    android:scrollbarThumbVertical="@color/lalu_grass" />
+diff --git a/app_pojavlauncher/src/main/res/layout/fragment_installed_versions.xml b/app_pojavlauncher/src/main/res/layout/fragment_installed_versions.xml
+new file mode 100644
+index 0000000..2536412
+--- /dev/null
++++ b/app_pojavlauncher/src/main/res/layout/fragment_installed_versions.xml
+@@ -0,0 +1,49 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@color/background_app"
++    android:orientation="vertical"
++    android:padding="16dp">
++
++    <TextView
++        android:id="@+id/lalu_versions_title"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:text="@string/lalu_versions_title"
++        android:textColor="@color/primary_text"
++        android:textSize="20sp" />
++
++    <TextView
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="2dp"
++        android:text="@string/lalu_versions_subtitle"
++        android:textColor="@color/lalu_text_dim"
++        android:textSize="12sp" />
++
++    <TextView
++        android:id="@+id/lalu_versions_empty"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="24dp"
++        android:gravity="center"
++        android:text="@string/lalu_versions_empty"
++        android:textColor="@color/lalu_text_dim"
++        android:textSize="14sp"
++        android:visibility="gone" />
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_marginTop="12dp"
++        android:layout_weight="1"
++        android:scrollbars="none">
++
++        <LinearLayout
++            android:id="@+id/lalu_versions_list"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++    </ScrollView>
++</LinearLayout>
 diff --git a/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml b/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
-index ad6f722..89a5ee8 100644
+index ad6f722..4e82603 100644
 --- a/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
 +++ b/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
-@@ -1,142 +1,233 @@
+@@ -1,142 +1,297 @@
  <?xml version="1.0" encoding="utf-8"?>
 +<!-- LaluLauncher home screen -->
  <androidx.constraintlayout.widget.ConstraintLayout
@@ -1150,15 +1731,6 @@ index ad6f722..89a5ee8 100644
 -				app:layout_constraintStart_toStartOf="@id/center_guideline"
 -				app:layout_constraintEnd_toEndOf="@id/center_guideline"
 -				app:layout_constraintBottom_toBottomOf="@id/news_button"/>
--			<com.kdt.mcgui.LauncherMenuButton
--				android:id="@+id/discord_button"
--				style="@style/LauncherMenuButton.Universal"
--				android:layout_width="0dp"
--				android:text="@string/mcl_button_discord"
--				android:drawableStart="@drawable/ic_discord"
--				app:layout_constraintTop_toTopOf="parent"
--				app:layout_constraintStart_toEndOf="@id/social_divider"
--				app:layout_constraintEnd_toEndOf="parent"/>
 +				android:layout_width="match_parent"
 +				android:layout_height="6dp"
 +				android:layout_marginTop="10dp"
@@ -1179,7 +1751,7 @@ index ad6f722..89a5ee8 100644
 +					<TextView
 +						style="@style/LaluLabel"
 +						android:text="@string/lalu_label_version" />
- 
++
 +					<TextView
 +						android:id="@+id/lalu_version_value"
 +						style="@style/LaluValue" />
@@ -1265,6 +1837,72 @@ index ad6f722..89a5ee8 100644
 +					android:src="@drawable/ic_edit_profile" />
 +			</LinearLayout>
 +
++			<!-- Performance quick controls: settings that actually change in-game FPS -->
++			<TextView
++				style="@style/LaluSectionTitle"
++				android:text="@string/lalu_section_performance" />
++
++			<LinearLayout
++				android:id="@+id/lalu_performance_card"
++				style="@style/LaluCard">
++
++				<LinearLayout style="@style/LaluInfoRow">
++
++					<TextView
++						style="@style/LaluLabel"
++						android:text="@string/lalu_label_resolution" />
++
++					<TextView
++						android:id="@+id/lalu_resolution_value"
++						style="@style/LaluValue" />
++				</LinearLayout>
++
++				<SeekBar
++					android:id="@+id/lalu_resolution_seekbar"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:max="15"
++					android:paddingTop="6dp" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_bigcore"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_bigcore"
++					android:textColor="@color/primary_text" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_sustained"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_sustained"
++					android:textColor="@color/primary_text" />
++
++				<androidx.appcompat.widget.SwitchCompat
++					android:id="@+id/lalu_switch_vsync"
++					android:layout_width="match_parent"
++					android:layout_height="wrap_content"
++					android:paddingTop="8dp"
++					android:text="@string/lalu_label_vsync"
++					android:textColor="@color/primary_text" />
++			</LinearLayout>
++
+ 			<com.kdt.mcgui.LauncherMenuButton
+-				android:id="@+id/discord_button"
+-				style="@style/LauncherMenuButton.Universal"
+-				android:layout_width="0dp"
+-				android:text="@string/mcl_button_discord"
+-				android:drawableStart="@drawable/ic_discord"
+-				app:layout_constraintTop_toTopOf="parent"
+-				app:layout_constraintStart_toEndOf="@id/social_divider"
+-				app:layout_constraintEnd_toEndOf="parent"/>
++				android:id="@+id/lalu_renderer_button"
++				style="@style/LaluMenuButton"
++				android:drawableStart="@drawable/ic_setting_engine"
++				android:text="@string/lalu_renderer_button" />
+ 
 +			<!-- Tools -->
 +			<TextView
 +				style="@style/LaluSectionTitle"
@@ -1288,15 +1926,19 @@ index ad6f722..89a5ee8 100644
  				android:drawableStart="@drawable/ic_menu_install_jar"
 -				android:text="@string/main_install_jar_file"
 -				app:layout_constraintTop_toBottomOf="@id/custom_control_button" />
--
--			<com.kdt.mcgui.LauncherMenuButton
++				android:text="@string/main_install_jar_file" />
+ 
+ 			<com.kdt.mcgui.LauncherMenuButton
 -				android:id="@+id/share_logs_button"
 -				style="@style/LauncherMenuButton.Universal"
 -				android:layout_width="match_parent"
 -				android:drawableStart="@android:drawable/ic_menu_share"
 -				android:text="@string/main_share_logs"
 -				app:layout_constraintTop_toBottomOf="@id/install_jar_button" />
-+				android:text="@string/main_install_jar_file" />
++				android:id="@+id/lalu_versions_button"
++				style="@style/LaluMenuButton"
++				android:drawableStart="@drawable/ic_file"
++				android:text="@string/lalu_versions_title" />
  
  			<com.kdt.mcgui.LauncherMenuButton
  				android:id="@+id/open_files_button"
@@ -1390,6 +2032,55 @@ index ad6f722..89a5ee8 100644
  
  </androidx.constraintlayout.widget.ConstraintLayout>
 -
+diff --git a/app_pojavlauncher/src/main/res/layout/item_installed_version.xml b/app_pojavlauncher/src/main/res/layout/item_installed_version.xml
+new file mode 100644
+index 0000000..944ced8
+--- /dev/null
++++ b/app_pojavlauncher/src/main/res/layout/item_installed_version.xml
+@@ -0,0 +1,43 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginBottom="8dp"
++    android:background="@drawable/lalu_card"
++    android:gravity="center_vertical"
++    android:orientation="horizontal"
++    android:padding="12dp">
++
++    <LinearLayout
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_weight="1"
++        android:orientation="vertical">
++
++        <TextView
++            android:id="@+id/lalu_version_name"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:textColor="@color/primary_text"
++            android:textSize="15sp" />
++
++        <TextView
++            android:id="@+id/lalu_version_size"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="2dp"
++            android:textColor="@color/lalu_text_dim"
++            android:textSize="12sp" />
++    </LinearLayout>
++
++    <com.kdt.mcgui.MineButton
++        android:id="@+id/lalu_version_delete"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="8dp"
++        android:minWidth="0dp"
++        android:minHeight="0dp"
++        android:paddingHorizontal="12dp"
++        android:paddingVertical="8dp"
++        android:text="@string/lalu_versions_delete" />
++</LinearLayout>
 diff --git a/app_pojavlauncher/src/main/res/mipmap-hdpi/ic_launcher.webp b/app_pojavlauncher/src/main/res/mipmap-hdpi/ic_launcher.webp
 index 113c1e4a21526b2a53d9856bc998228d7749cb3b..f3c1feb5188628d5e12fe555847891f4b1c63e46 100644
 GIT binary patch
@@ -9490,7 +10181,7 @@ index 927d969..99e8777 100644
 +    <color name="secondary_text">#A8B29A</color>
 +</resources>
 diff --git a/app_pojavlauncher/src/main/res/values/strings.xml b/app_pojavlauncher/src/main/res/values/strings.xml
-index 39b7d4b..24c0aa6 100644
+index 39b7d4b..b740d06 100644
 --- a/app_pojavlauncher/src/main/res/values/strings.xml
 +++ b/app_pojavlauncher/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -9511,7 +10202,7 @@ index 39b7d4b..24c0aa6 100644
      <string name="demo_versions_supported">Only Vanilla 1.3.1 and above are supported on demo accounts</string>
      <string name="demo_unsupported">Demo Profile not supported</string>
      <string name="change_account">Please change accounts to use this function</string>
-@@ -517,4 +517,48 @@
+@@ -517,4 +517,70 @@
      <string name="angelica_found_sfpew_notice">Angelica mod found, Simple FPE Wrapper not needed</string>
      <string name="use_angle_checkbox">Use ANGLE (might help FPS)</string>
  
@@ -9559,28 +10250,56 @@ index 39b7d4b..24c0aa6 100644
 +    <string name="lalu_reduce_animations_title">Reduce animations</string>
 +    <string name="lalu_reduce_animations_summary">Skips the version list slide animation and other decorative transitions.</string>
 +    <string name="lalu_settings_header">LaluLauncher settings</string>
++    <string name="lalu_section_performance">Performance</string>
++    <string name="lalu_label_resolution">Resolution scale</string>
++    <string name="lalu_value_percent">%1$d%%</string>
++    <string name="lalu_label_bigcore">Big-core affinity</string>
++    <string name="lalu_label_sustained">Sustained performance</string>
++    <string name="lalu_label_vsync">VSync (Zink)</string>
++    <string name="lalu_renderer_button">Renderer settings</string>
++    <string name="lalu_versions_title">Installed versions</string>
++    <string name="lalu_versions_subtitle">Minecraft versions downloaded in your game folder</string>
++    <string name="lalu_versions_empty">No versions downloaded yet</string>
++    <string name="lalu_versions_size">%1$s MB</string>
++    <string name="lalu_versions_size_unknown">Calculating size…</string>
++    <string name="lalu_versions_delete">Delete</string>
++    <string name="lalu_versions_delete_title">Delete this version?</string>
++    <string name="lalu_versions_delete_message">%1$s will be removed from your device. You can download it again later.</string>
++    <string name="lalu_versions_delete_message_in_use">%1$s is used by your current profile. It will be downloaded again the next time you play it.</string>
++    <string name="lalu_versions_deleted">Deleted %1$s</string>
++    <string name="lalu_versions_delete_failed">Could not delete the whole version folder</string>
++    <string name="lalu_fps_value">FPS: %1$d</string>
++    <string name="lalu_fps_unavailable">FPS: --</string>
++    <string name="lalu_fps_title">Show FPS counter</string>
++    <string name="lalu_fps_summary">Shows a small FPS counter over the game screen.</string>
  </resources>
 diff --git a/app_pojavlauncher/src/main/res/values/styles.xml b/app_pojavlauncher/src/main/res/values/styles.xml
-index 4da162a..c72025b 100644
+index 4da162a..910658b 100644
 --- a/app_pojavlauncher/src/main/res/values/styles.xml
 +++ b/app_pojavlauncher/src/main/res/values/styles.xml
 @@ -7,7 +7,11 @@
          <item name="android:windowContentOverlay">@null</item>
          <item name="android:statusBarColor">@color/background_status_bar</item>
          <item name="android:navigationBarColor">@color/background_app</item>
+-        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
 +        <item name="android:windowBackground">@color/background_app</item>
-         <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
++        <item name="preferenceTheme">@style/LaluPreferenceTheme</item>
 +        <item name="colorAccent">@color/lalu_grass</item>
 +        <item name="colorPrimary">@color/lalu_grass_dark</item>
 +        <item name="colorPrimaryDark">@color/background_status_bar</item>
  
          <item name="android:textSize">@dimen/_12ssp</item>
  
-@@ -27,6 +31,68 @@
+@@ -27,6 +31,73 @@
          <item name="android:layout_height">@dimen/_66sdp</item>
      </style>
  
 +    <!-- ===== LaluLauncher styles ===== -->
++
++    <!-- Preference screens: Material overlay with LaluLauncher section colours -->
++    <style name="LaluPreferenceTheme" parent="PreferenceThemeOverlay.v14.Material">
++        <item name="preferenceCategoryTitleTextColor">@color/lalu_grass_light</item>
++    </style>
 +
 +    <!-- Block-styled menu entry used on the home screen -->
 +    <style name="LaluMenuButton" parent="LauncherMenuButton">
@@ -9646,7 +10365,7 @@ index 4da162a..c72025b 100644
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">@dimen/_1sdp</item>
 diff --git a/app_pojavlauncher/src/main/res/xml/pref_main.xml b/app_pojavlauncher/src/main/res/xml/pref_main.xml
-index 402e22a..bbdda55 100644
+index 402e22a..22ac1d9 100644
 --- a/app_pojavlauncher/src/main/res/xml/pref_main.xml
 +++ b/app_pojavlauncher/src/main/res/xml/pref_main.xml
 @@ -2,7 +2,6 @@
@@ -9723,7 +10442,7 @@ index 402e22a..bbdda55 100644
  
          <Preference
              android:key="misc_screen_setting"
-@@ -46,34 +74,38 @@
+@@ -46,34 +74,45 @@
              android:icon="@drawable/ic_setting_misc"
              />
  
@@ -9741,7 +10460,13 @@ index 402e22a..bbdda55 100644
 -        android:key="force_english"
 -        android:summary="@string/preference_force_english_description"
 -        />
--
++        <SwitchPreference
++            android:defaultValue="false"
++            android:key="show_fps_counter"
++            android:title="@string/lalu_fps_title"
++            android:summary="@string/lalu_fps_summary"
++            />
+ 
 -    <Preference
 -        android:title="@string/preference_ask_for_notification_title"
 -        android:summary="@string/preference_ask_for_notification_description"
